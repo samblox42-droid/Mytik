@@ -1,0 +1,53 @@
+
+name: Build Push Battle LIVE
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository herunterladen
+        uses: actions/checkout@v4
+
+      - name: Java 17 installieren
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle vorbereiten
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Projektstruktur prüfen
+        run: |
+          echo "Prüfe Android-Projekt..."
+          test -f settings.gradle.kts
+          test -f app/build.gradle.kts
+          test -f app/src/main/AndroidManifest.xml
+
+      - name: Android Debug APK bauen
+        run: gradle --no-daemon :app:assembleDebug --stacktrace
+
+      - name: APK als Artifact bereitstellen
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Push-Battle-LIVE-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Fehlerdiagnose
+        if: failure()
+        run: |
+          echo "Der Build ist fehlgeschlagen."
+          echo "Öffne die vorherigen Schritte, um den Fehler zu finden."
