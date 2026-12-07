@@ -1,4 +1,3 @@
-
 name: Build Push Battle LIVE
 
 on:
@@ -22,32 +21,75 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Projekt finden oder ZIP entpacken
+        shell: bash
+        run: |
+          set -e
+
+          PROJECT_FILE="$(find . -type f \
+            -name settings.gradle.kts \
+            -not -path './.git/*' \
+            -not -path './_project_extract/*' \
+            -print -quit)"
+
+          if [ -z "$PROJECT_FILE" ]; then
+            ZIP_FILE="$(find . -maxdepth 3 -type f \
+              \( -iname 'Push-Battle-LIVE-Full-Version.zip' \
+              -o -iname 'Push-Battle-LIVE-Project.zip' \) \
+              -print -quit)"
+
+            if [ -z "$ZIP_FILE" ]; then
+              echo "::error::Projektdateien und Projekt-ZIP nicht gefunden."
+              echo "Lade den entpackten Projektordner oder die Projekt-ZIP ins Repository."
+              exit 1
+            fi
+
+            mkdir -p _project_extract
+            unzip -o "$ZIP_FILE" -d _project_extract
+
+            PROJECT_FILE="$(find _project_extract -type f \
+              -name settings.gradle.kts -print -quit)"
+          fi
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "::error::settings.gradle.kts fehlt auch nach dem Entpacken."
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$PROJECT_FILE")"
+
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] || \
+             [ ! -f "$PROJECT_DIR/app/src/main/AndroidManifest.xml" ]; then
+            echo "::error::Android-App-Dateien fehlen im Projektordner."
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Projekt gefunden: $PROJECT_DIR"
+
       - name: Gradle vorbereiten
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Projektstruktur prüfen
+      - name: Android APK bauen
+        shell: bash
         run: |
-          echo "Prüfe Android-Projekt..."
-          test -f settings.gradle.kts
-          test -f app/build.gradle.kts
-          test -f app/src/main/AndroidManifest.xml
+          gradle --no-daemon \
+            -p "$PROJECT_DIR" \
+            :app:assembleDebug \
+            --stacktrace
 
-      - name: Android Debug APK bauen
-        run: gradle --no-daemon :app:assembleDebug --stacktrace
-
-      - name: APK als Artifact bereitstellen
+      - name: APK als Artifact hochladen
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: Push-Battle-LIVE-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
 
-      - name: Fehlerdiagnose
+      - name: Fehler melden
         if: failure()
         run: |
-          echo "Der Build ist fehlgeschlagen."
-          echo "Öffne die vorherigen Schritte, um den Fehler zu finden."
+          echo "::error::Der Build ist fehlgeschlagen. Öffne den fehlgeschlagenen Schritt für die genaue Fehlermeldung."
